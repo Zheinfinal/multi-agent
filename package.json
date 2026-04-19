@@ -1,0 +1,14 @@
+{
+  "name": "ai-workbench",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI 问答工作台，本地 Node 服务端与静态前端。",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && node --check app.js && node --check backend/database.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

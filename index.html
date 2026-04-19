@@ -1,0 +1,998 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>AI问答工作台</title>
+    <link rel="icon" type="image/png" href="./assets/brand/arborcean-favicon.png?v=20260417h" />
+    <link rel="stylesheet" href="./styles.css?v=20260417h" />
+  </head>
+  <body>
+    <div class="app-shell" id="appShell">
+      <div class="mobile-backdrop" id="mobileBackdrop" hidden></div>
+      <div class="panel-backdrop" id="panelBackdrop" hidden></div>
+      <div class="transition-overlay" id="transitionOverlay" hidden aria-hidden="true">
+        <div class="transition-overlay__bubble" id="transitionBubble"></div>
+      </div>
+
+      <aside class="sidebar" id="sidebar" aria-label="工作台侧边栏">
+        <div class="sidebar__content">
+          <nav class="sidebar__primary-nav" aria-label="工作台导航">
+            <button
+              class="sidebar__nav-item"
+              id="newConversationButton"
+              type="button"
+            >
+              <span class="sidebar__nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                  <path d="M12 5V19"></path>
+                  <path d="M5 12H19"></path>
+                </svg>
+              </span>
+              <span class="sidebar__nav-label">新建对话</span>
+            </button>
+
+            <button
+              class="sidebar__nav-item"
+              id="historyButton"
+              type="button"
+            >
+              <span class="sidebar__nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3.5 5v5h5"></path>
+                  <path d="M4.4 10.3a8 8 0 1 0 2.2-4.7"></path>
+                  <path d="M12 8.2v4.2l2.7 1.6"></path>
+                </svg>
+              </span>
+              <span class="sidebar__nav-label">历史</span>
+            </button>
+
+            <button
+              class="sidebar__nav-item"
+              id="promptLibraryButton"
+              type="button"
+            >
+              <span class="sidebar__nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M8 5.5H17A1.5 1.5 0 0 1 18.5 7v11.5H8.5A2.5 2.5 0 0 0 6 21V8A2.5 2.5 0 0 1 8.5 5.5H19"></path>
+                  <path d="M8.5 5.5A2.5 2.5 0 0 0 6 8v11"></path>
+                  <path d="M10 10.25H15.25"></path>
+                  <path d="M10 13.25H14.25"></path>
+                </svg>
+              </span>
+              <span class="sidebar__nav-label">提示词库</span>
+            </button>
+
+            <button
+              class="sidebar__nav-item"
+              id="favoritesButton"
+              type="button"
+            >
+              <span class="sidebar__nav-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 18.1L6.52 21l1.05-6.15L3.1 10.5l6.17-.9L12 4l2.73 5.6 6.17.9-4.47 4.35L17.48 21 12 18.1z"></path>
+                </svg>
+              </span>
+              <span class="sidebar__nav-label">收藏</span>
+            </button>
+
+            <div class="sidebar__nav-more">
+              <button
+                class="sidebar__nav-item"
+                id="sidebarMoreButton"
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded="false"
+              >
+                <span class="sidebar__nav-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="currentColor">
+                    <circle cx="6.5" cy="12" r="1.65"></circle>
+                    <circle cx="12" cy="12" r="1.65"></circle>
+                    <circle cx="17.5" cy="12" r="1.65"></circle>
+                  </svg>
+                </span>
+                <span class="sidebar__nav-label">更多</span>
+              </button>
+              <div class="menu menu--sidebar" id="sidebarMoreMenu" role="menu" hidden></div>
+            </div>
+          </nav>
+
+          <section class="sidebar__history" aria-labelledby="historySectionTitle">
+            <div class="sidebar__history-heading">
+              <div class="sidebar__history-copy">
+                <strong id="historySectionTitle">历史</strong>
+                <span id="conversationCount"></span>
+              </div>
+            </div>
+
+            <div class="sidebar__history-filters" id="sidebarHistoryFilters">
+              <div class="sidebar-folder-tree" id="sidebarFolderTree"></div>
+              <div class="sidebar-tag-filters" id="sidebarTagFilters"></div>
+            </div>
+
+            <div class="conversation-groups" id="conversationGroups"></div>
+          </section>
+        </div>
+
+        <div class="sidebar__footer">
+          <div class="sidebar-account">
+            <div class="sidebar-account__identity">
+              <div class="sidebar-account__avatar" aria-hidden="true">
+                <img class="brand-mark brand-mark--sidebar" src="./assets/brand/arborcean-mark-top.png?v=20260417h" alt="" />
+              </div>
+              <div class="sidebar-account__copy">
+                <strong>Arborcean</strong>
+                <span>学习工作台</span>
+              </div>
+            </div>
+            <button
+              class="sidebar__footer-action"
+              id="settingsButton"
+              type="button"
+              aria-label="工作台说明"
+              title="工作台说明"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="8.25"></circle>
+                <path d="M12 10v5"></path>
+                <circle cx="12" cy="7.2" r="0.9" fill="currentColor" stroke="none"></circle>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <section class="workspace" id="workspaceShell" aria-label="AI工作台主区域">
+        <header class="topbar">
+          <div class="topbar__left">
+            <button
+              class="icon-button topbar__menu-toggle"
+              id="sidebarToggle"
+              type="button"
+              aria-label="打开侧边栏"
+            >
+              <span class="menu-icon" aria-hidden="true">
+                <span></span>
+                <span></span>
+                <span></span>
+              </span>
+            </button>
+
+            <div class="topbar__title-group">
+              <p class="topbar__eyebrow" id="topbarEyebrow">当前会话</p>
+              <h1 class="topbar__title" id="conversationTitle">新对话</h1>
+            </div>
+          </div>
+
+          <div class="topbar__actions">
+            <div class="topbar__menu" id="modelMenuContainer">
+              <button
+                class="pill-button"
+                id="modelMenuButton"
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded="false"
+              >
+                <span id="activeModelLabel">GPT-4.1</span>
+                <span class="chevron" aria-hidden="true"></span>
+              </button>
+              <div class="menu" id="modelMenu" role="menu" hidden></div>
+            </div>
+
+            <span class="topbar__session-badge" id="sessionBadge" hidden></span>
+
+            <div class="topbar__menu" id="userMenuContainer">
+              <button
+                class="icon-button icon-button--avatar"
+                id="userMenuButton"
+                type="button"
+                aria-label="工作台菜单"
+                title="工作台菜单"
+                aria-haspopup="menu"
+                aria-expanded="false"
+              >
+                <img class="brand-mark brand-mark--topbar" src="./assets/brand/arborcean-mark-top.png?v=20260417h" alt="" aria-hidden="true" />
+              </button>
+              <div class="menu menu--user" id="userMenu" role="menu" hidden></div>
+            </div>
+          </div>
+        </header>
+
+        <main class="workspace__main workspace__main--empty" id="workspaceMain">
+          <div class="workspace__content" id="workspaceContent">
+            <section class="history-page" id="historyPage" hidden aria-labelledby="historyPageTitle">
+              <div class="history-page__header">
+                <div class="history-page__title-group">
+                  <p class="history-page__eyebrow">会话记录</p>
+                  <h2 class="history-page__title" id="historyPageTitle">历史</h2>
+                </div>
+                <div class="history-page__tabs" role="tablist" aria-label="历史类型">
+                  <button
+                    class="history-page__tab is-active"
+                    id="historyTabQuestions"
+                    type="button"
+                    role="tab"
+                    aria-selected="true"
+                  >
+                    问题
+                  </button>
+                </div>
+              </div>
+
+              <div class="history-page__controls">
+                <label class="history-page__search" for="historySearchInput">
+                  <span class="history-page__search-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                      <circle cx="11" cy="11" r="6.5"></circle>
+                      <path d="m16 16 4 4"></path>
+                    </svg>
+                  </span>
+                  <input
+                    class="history-page__search-input"
+                    id="historySearchInput"
+                    type="search"
+                    placeholder="搜索你的问题或摘要..."
+                    autocomplete="off"
+                  />
+                </label>
+
+                <div class="history-page__toolbar">
+                  <div class="history-page__toolbar-group history-page__toolbar-group--left">
+                    <div class="history-page__scope" id="historyScopeButtons" aria-label="历史范围">
+                      <button
+                        class="history-page__scope-button is-active"
+                        id="historyScopeAll"
+                        type="button"
+                        data-history-scope="all"
+                      >
+                        全部
+                      </button>
+                      <button
+                        class="history-page__scope-button"
+                        id="historyScopeFavorites"
+                        type="button"
+                        data-history-scope="favorites"
+                      >
+                        收藏
+                      </button>
+                    </div>
+
+                    <label class="history-page__select-wrap history-page__legacy-folder-select" for="historyFolderSelect">
+                      <span>文件夹</span>
+                      <select class="history-page__select" id="historyFolderSelect"></select>
+                    </label>
+
+                    <div class="history-page__filter-menu" id="historyFolderMenuContainer">
+                      <button
+                        class="history-page__filter-trigger"
+                        id="historyFolderMenuButton"
+                        type="button"
+                        aria-haspopup="menu"
+                        aria-expanded="false"
+                      >
+                        <span class="history-page__filter-trigger-copy">
+                          <span class="history-page__filter-trigger-label">文件夹</span>
+                          <strong class="history-page__filter-trigger-value" id="historyFolderMenuLabel">全部</strong>
+                        </span>
+                        <span class="chevron" aria-hidden="true"></span>
+                      </button>
+                      <div class="menu menu--history-folder" id="historyFolderMenu" role="menu" hidden></div>
+                    </div>
+
+                    <label class="history-page__select-wrap" for="historyTagSelect">
+                      <span>标签</span>
+                      <select class="history-page__select" id="historyTagSelect"></select>
+                    </label>
+                  </div>
+
+                  <div class="history-page__toolbar-group history-page__toolbar-group--right">
+                    <label class="history-page__select-wrap" for="historySortSelect">
+                      <span>排序</span>
+                      <select class="history-page__select" id="historySortSelect">
+                        <option value="updated-desc">最新</option>
+                        <option value="updated-asc">最旧</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="history-page__summary" id="historyPageSummary"></div>
+              <div class="history-page__list" id="historyPageList"></div>
+            </section>
+
+            <section class="hero" id="heroSection" aria-label="AI学习工作台">
+              <div class="hero__brand motion-fade-up" aria-hidden="true">
+                <p class="hero__eyebrow">AI Learning Workbench</p>
+                <div class="hero__brand-mark">
+                  <img class="brand-wordmark brand-wordmark--hero" src="./assets/brand/arborcean-wordmark.png?v=20260417h" alt="" />
+                </div>
+                <p class="hero__subtitle">专注对话、题目求解与高质量会话沉淀，不把未完成的平台流程提前塞进这里。</p>
+              </div>
+
+              <div class="hero__composer-slot" id="heroComposerSlot"></div>
+
+              <div class="hero__suggestions motion-fade-up" id="suggestionGrid" aria-label="快速开始">
+                <div class="hero__toolbelt" aria-label="推荐工具">
+                  <button
+                    class="hero__tool motion-stagger"
+                    type="button"
+                    data-template-tool="fact-check"
+                    data-template-prompt="请核查下面这条信息是否准确，并给出结论和依据来源："
+                  >
+                    <span class="hero__tool-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" focusable="false">
+                        <rect x="4.5" y="4.5" width="15" height="15" rx="3"></rect>
+                        <path d="m8.25 12.1 2.5 2.55 5-5.35"></path>
+                      </svg>
+                    </span>
+                    <span class="hero__tool-label">事实核查</span>
+                  </button>
+                  <button
+                    class="hero__tool motion-stagger"
+                    type="button"
+                    data-template-tool="deep-research"
+                    data-template-prompt="请围绕这个主题做一份简洁研究，优先引用最新来源，并按要点整理："
+                  >
+                    <span class="hero__tool-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" focusable="false">
+                        <circle cx="11" cy="11" r="5.75"></circle>
+                        <path d="m16 16 4 4"></path>
+                      </svg>
+                    </span>
+                    <span class="hero__tool-label">研究</span>
+                  </button>
+                  <button
+                    class="hero__tool motion-stagger"
+                    type="button"
+                    data-template-tool="planning"
+                    data-template-prompt="请根据目标、步骤、资源和风险，给我一个可执行的计划："
+                  >
+                    <span class="hero__tool-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" focusable="false">
+                        <path d="M5.5 17.5V7.5a2 2 0 0 1 2-2h9"></path>
+                        <path d="M8.5 9.5h10"></path>
+                        <path d="M8.5 13h8"></path>
+                        <path d="M8.5 16.5H14"></path>
+                      </svg>
+                    </span>
+                    <span class="hero__tool-label">规划</span>
+                  </button>
+                  <button
+                    class="hero__tool motion-stagger"
+                    type="button"
+                    data-template-tool="summary"
+                    data-template-prompt="请把下面的内容总结成重点、结论和后续行动："
+                  >
+                    <span class="hero__tool-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" focusable="false">
+                        <rect x="5" y="4.5" width="14" height="15" rx="2.5"></rect>
+                        <path d="M8.5 9.5h7"></path>
+                        <path d="M8.5 13h7"></path>
+                        <path d="M8.5 16.5H13"></path>
+                      </svg>
+                    </span>
+                    <span class="hero__tool-label">总结</span>
+                  </button>
+                  <button
+                    class="hero__tool motion-stagger"
+                    type="button"
+                    data-template-tool="writing"
+                    data-template-prompt="请帮我润色下面这段文字，让表达更自然、更专业："
+                  >
+                    <span class="hero__tool-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" focusable="false">
+                        <path d="m6 16.5 7.9-7.9 3.5 3.5-7.9 7.9-4.5 1z"></path>
+                        <path d="m12.8 7.3 2.1-2.1a2 2 0 1 1 2.8 2.8l-2.1 2.1"></path>
+                      </svg>
+                    </span>
+                    <span class="hero__tool-label">写作</span>
+                  </button>
+                </div>
+                <div class="hero__question-list" id="heroQuestionList" aria-label="起步模板"></div>
+
+              </div>
+            </section>
+
+            <section class="thread" id="thread" aria-live="polite"></section>
+          </div>
+
+          <div class="composer-dock" id="composerDock">
+            <div class="composer-shell composer-shell--hero motion-fade-up" id="composerShell">
+              <form class="composer" id="composerForm">
+              <div class="composer__editing" id="composerEditing" hidden>
+                <span class="composer__editing-text" id="composerEditingText">正在修改上一条提问</span>
+                <button class="composer__editing-cancel" id="composerEditingCancel" type="button">
+                  取消
+                </button>
+              </div>
+
+                <div class="composer__frame" id="composerFrame">
+            <div class="composer__brandline" aria-hidden="true">
+              <img class="brand-wordmark brand-wordmark--composer" src="./assets/brand/arborcean-wordmark.png?v=20260417h" alt="" />
+            </div>
+                  <div class="composer__body">
+                  <label class="sr-only" for="composerInput">输入你的问题</label>
+                  <textarea
+                    class="composer__input"
+                    id="composerInput"
+                    rows="1"
+                    maxlength="5000"
+                    aria-controls="composerSlashMenu"
+                    aria-describedby="composerHint composerStatus"
+                    aria-expanded="false"
+                    aria-autocomplete="list"
+                    placeholder="给 AI 一个任务，开始一段对话"
+                  ></textarea>
+                  <div
+                    class="composer-slash-menu"
+                    id="composerSlashMenu"
+                    role="listbox"
+                    hidden
+                  ></div>
+                </div>
+
+                <div class="composer__attachments" id="composerAttachments" hidden></div>
+
+                <div class="composer__control-rail">
+                  <div class="composer__control-group composer__control-group--left">
+                    <div class="composer__attachment-entry">
+                      <button
+                        class="composer__attachment-trigger"
+                        id="composerAttachmentButton"
+                        type="button"
+                        aria-label="打开工具菜单"
+                        title="打开工具菜单"
+                      >
+                        <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
+                          <path d="M8.5 12.5 14.9 6a3 3 0 1 1 4.2 4.3l-8.1 8.1a4.6 4.6 0 1 1-6.5-6.5l8-8"></path>
+                        </svg>
+                      </button>
+                      <div class="menu menu--composer-tools" id="composerToolMenu" role="menu" hidden></div>
+                    </div>
+                    <div class="composer__capabilities" aria-label="功能入口">
+                      <button class="composer-mode-pill composer-mode-pill--template" id="composerTemplatePill" type="button" hidden></button>
+                      <button class="composer-mode-pill" id="composerModePill" type="button" hidden></button>
+                      <button class="composer__capability" id="composerImageGenButton" type="button" aria-pressed="false" hidden>
+                        <span class="composer__capability-icon" aria-hidden="true">
+                          <svg viewBox="0 0 24 24" focusable="false">
+                            <rect x="4.5" y="5.5" width="12" height="13" rx="3"></rect>
+                            <path d="m7.5 14.5 2.4-2.6 2.2 2.3 1.8-1.9 2.6 3.2"></path>
+                            <path d="m18 6.4.75 1.85 1.85.75-1.85.75-.75 1.85-.75-1.85-1.85-.75 1.85-.75z"></path>
+                          </svg>
+                        </span>
+                        <span>生成图片</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="composer__control-group composer__control-group--right">
+                    <div class="topbar__menu composer__model-menu" id="composerModelMenuContainer">
+                      <button
+                        class="composer-model-button"
+                        id="composerModelButton"
+                        type="button"
+                        aria-haspopup="menu"
+                        aria-expanded="false"
+                      >
+                        <span id="composerActiveModelLabel">GPT-4.1</span>
+                        <span class="chevron" aria-hidden="true"></span>
+                      </button>
+                      <div class="menu menu--composer-model" id="composerModelMenu" role="menu" hidden></div>
+                    </div>
+
+                    <button
+                      class="composer__submit"
+                      id="composerSubmit"
+                      type="submit"
+                      disabled
+                    >
+                      发送                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="composer__meta">
+                <span id="composerHint">Enter 发送，Shift + Enter 换行</span>
+                <span id="composerStatus" role="status" aria-live="polite" aria-atomic="true">学习工作台 · 专注对话与题目求解</span>
+              </div>
+
+              <input
+                class="composer__file-input"
+                id="composerAttachmentInput"
+                type="file"
+                accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp,application/pdf,.pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx,text/plain,.txt,text/markdown,.md,text/x-markdown"
+                multiple
+                hidden
+              />
+              <input
+                class="composer__file-input"
+                id="composerImageInput"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                multiple
+                hidden
+              />
+              <input
+                class="composer__file-input"
+                id="composerVideoInput"
+                type="file"
+                accept="video/mp4,video/webm,video/quicktime"
+                hidden
+              />
+              </form>
+            </div>
+          </div>
+        </main>
+      </section>
+
+      <aside
+        class="artifact-workspace"
+        id="artifactWorkspace"
+        aria-labelledby="artifactWorkspaceTitle"
+        hidden
+      >
+        <div class="artifact-workspace__header">
+          <div class="artifact-workspace__meta">
+            <p class="artifact-workspace__eyebrow">交互工作区</p>
+            <h2 class="artifact-workspace__title" id="artifactWorkspaceTitle">
+              交互图表
+            </h2>
+            <p class="artifact-workspace__subtitle" id="artifactWorkspaceSubtitle">
+              在独立工作区中查看与操作图形
+            </p>
+          </div>
+          <div class="artifact-workspace__actions">
+            <button
+              class="artifact-workspace__action"
+              id="artifactWorkspaceReset"
+              type="button"
+            >
+              重置视图
+            </button>
+            <button
+              class="artifact-workspace__action"
+              id="artifactWorkspaceCopy"
+              type="button"
+            >
+              复制配置
+            </button>
+            <button
+              class="icon-button artifact-workspace__close"
+              id="artifactWorkspaceClose"
+              type="button"
+              aria-label="关闭交互工作区"
+            >
+              &times;
+            </button>
+          </div>
+        </div>
+        <div class="artifact-workspace__tabs" id="artifactWorkspaceTabs" role="tablist"></div>
+        <div class="artifact-workspace__body" id="artifactWorkspaceBody"></div>
+      </aside>
+    </div>
+
+    <div class="menu menu--context" id="conversationMenu" role="menu" hidden></div>
+
+    <section
+      class="prompt-panel"
+      id="promptPanel"
+      aria-labelledby="promptPanelTitle"
+      hidden
+    >
+      <div class="prompt-panel__header">
+        <div>
+          <p class="prompt-panel__eyebrow">提示词库</p>
+          <h2 class="prompt-panel__title" id="promptPanelTitle">
+            选择一个起步模板          </h2>
+        </div>
+        <button
+          class="icon-button"
+          id="closePromptPanelButton"
+          type="button"
+          aria-label="关闭提示词库"
+        >
+          &times;
+        </button>
+      </div>
+
+      <div class="prompt-panel__body" id="promptLibraryList"></div>
+    </section>
+
+    <section
+      class="prompt-panel organization-panel"
+      id="organizationPanel"
+      aria-labelledby="organizationPanelTitle"
+      hidden
+    >
+      <div class="prompt-panel__header">
+        <div>
+          <p class="prompt-panel__eyebrow" id="organizationPanelEyebrow">会话组织</p>
+          <h2 class="prompt-panel__title" id="organizationPanelTitle">
+            整理会话
+          </h2>
+        </div>
+        <button
+          class="icon-button"
+          id="closeOrganizationPanelButton"
+          type="button"
+          aria-label="关闭会话组织面板"
+        >
+          &times;
+        </button>
+      </div>
+
+      <div class="prompt-panel__body organization-panel__body" id="organizationPanelBody"></div>
+    </section>
+
+    <section
+      class="prompt-panel workbench-panel"
+      id="workbenchPanel"
+      aria-labelledby="workbenchPanelTitle"
+      hidden
+    >
+      <div class="prompt-panel__header">
+        <div>
+          <p class="prompt-panel__eyebrow">工作台说明</p>
+          <h2 class="prompt-panel__title" id="workbenchPanelTitle">
+            当前只优化这个 AI 对话工作台          </h2>
+        </div>
+        <button
+          class="icon-button"
+          id="closeWorkbenchPanelButton"
+          type="button"
+          aria-label="关闭工作台说明"
+        >
+          &times;
+        </button>
+      </div>
+
+      <div class="prompt-panel__body workbench-panel__body" id="workbenchPanelBody"></div>
+    </section>
+
+    <section
+      class="auth-gate"
+      id="authGate"
+      aria-labelledby="authGateTitle"
+      hidden
+    >
+      <div class="auth-gate__panel">
+        <p class="auth-gate__eyebrow">本地受保护工作台</p>
+        <h2 class="auth-gate__title" id="authGateTitle">输入访问口令</h2>
+        <p class="auth-gate__description" id="authGateDescription">
+          当前实例已启用访问保护。输入口令后，历史会话、附件和联网核对结果才会加载。
+        </p>
+        <form class="auth-gate__form" id="authGateForm">
+          <label class="sr-only" for="authUsernameInput">工作台账户</label>
+          <input
+            class="sr-only"
+            id="authUsernameInput"
+            type="text"
+            autocomplete="username"
+            value="local-workbench"
+            tabindex="-1"
+            aria-hidden="true"
+          />
+          <label class="auth-gate__field" for="authPasswordInput">
+            <span>访问口令</span>
+            <input
+              class="auth-gate__input"
+              id="authPasswordInput"
+              type="password"
+              autocomplete="current-password"
+              placeholder="输入工作台口令"
+            />
+          </label>
+          <p class="auth-gate__error" id="authGateError" role="alert" hidden></p>
+          <div class="auth-gate__actions">
+            <button class="auth-gate__submit" id="authSubmitButton" type="submit">
+              进入工作台
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <div class="toast" id="toast" hidden></div>
+
+    <script>
+      document.getElementById("appShell")?.classList.add("is-mounted");
+    </script>
+    <script>
+      (function () {
+        const optionalStylesheets = [
+          "./vendor/optional/highlight/atom-one-light.min.css",
+          "./vendor/optional/katex/katex.min.css",
+          "./vendor/optional/jsxgraph/jsxgraph.css",
+        ];
+
+        function loadOptionalStylesheet(href) {
+          if (!href || document.querySelector(`link[data-optional-style="${href}"]`)) {
+            return;
+          }
+          const link = document.createElement("link");
+          link.rel = "stylesheet";
+          link.href = href;
+          link.dataset.optionalStyle = href;
+          document.head.appendChild(link);
+        }
+
+        const schedule =
+          window.requestIdleCallback ||
+          function (callback) {
+            return window.setTimeout(callback, 180);
+          };
+
+        schedule(function () {
+          optionalStylesheets.forEach(loadOptionalStylesheet);
+        });
+      })();
+    </script>
+<script src="./app.js?v=20260417h"></script>
+    <script>
+      (function () {
+        const optionalScriptVersion = "20260415h";
+        const optionalScripts = [
+          "./vendor/optional/highlight/highlight.min.js",
+          "./vendor/optional/marked/marked.min.js",
+          "./vendor/optional/mathjs/math.js",
+          "./vendor/optional/jsxgraph/jsxgraphcore.js",
+          "./vendor/optional/katex/katex.min.js",
+          "./vendor/optional/katex/auto-render.min.js",
+        ];
+        const mathScripts = [
+          "./vendor/optional/katex/katex.min.js",
+          "./vendor/optional/katex/auto-render.min.js",
+        ];
+        let mathRendererRecoveryPromise = null;
+
+        function buildOptionalScriptUrl(src, cacheBust = "") {
+          const joiner = src.includes("?") ? "&" : "?";
+          const extra = cacheBust ? `&r=${encodeURIComponent(cacheBust)}` : "";
+          return `${src}${joiner}v=${optionalScriptVersion}${extra}`;
+        }
+
+        function dispatchOptionalScriptReady(src) {
+          window.dispatchEvent(
+            new CustomEvent("optional-script-ready", {
+              detail: { src },
+            })
+          );
+        }
+
+        function removeOptionalScripts(src) {
+          document
+            .querySelectorAll(`script[data-optional-script="${src}"]`)
+            .forEach(function (node) {
+              node.remove();
+            });
+        }
+
+        function loadScript(src, options = {}) {
+          const force = Boolean(options.force);
+          const cacheBust =
+            typeof options.cacheBust === "string" && options.cacheBust.trim()
+              ? options.cacheBust.trim()
+              : "";
+          return new Promise(function (resolve, reject) {
+            if (!src) {
+              resolve();
+              return;
+            }
+
+            if (force) {
+              removeOptionalScripts(src);
+            }
+
+            const existing = document.querySelector(`script[data-optional-script="${src}"]`);
+            if (existing) {
+              if (existing.dataset.optionalReady === "true") {
+                resolve();
+                return;
+              }
+
+              existing.addEventListener("load", resolve, { once: true });
+              existing.addEventListener("error", reject, { once: true });
+              return;
+            }
+
+            const script = document.createElement("script");
+            script.src = buildOptionalScriptUrl(src, cacheBust);
+            script.async = false;
+            script.dataset.optionalScript = src;
+            script.addEventListener(
+              "load",
+              function () {
+                script.dataset.optionalReady = "true";
+                dispatchOptionalScriptReady(src);
+                resolve();
+              },
+              { once: true }
+            );
+            script.addEventListener(
+              "error",
+              function (event) {
+                reject(event);
+              },
+              { once: true }
+            );
+            document.body.appendChild(script);
+          });
+        }
+
+        function loadMermaid(options = {}) {
+          const src = "./vendor/optional/mermaid/mermaid.min.js";
+          const force = Boolean(options.force);
+          const cacheBust =
+            typeof options.cacheBust === "string" && options.cacheBust.trim()
+              ? options.cacheBust.trim()
+              : "";
+          return new Promise(function (resolve, reject) {
+            if (window.mermaid) {
+              resolve();
+              return;
+            }
+
+            if (force) {
+              removeOptionalScripts(src);
+            }
+
+            const existing = document.querySelector(`script[data-optional-script="${src}"]`);
+            if (existing) {
+              if (existing.dataset.optionalReady === "true") {
+                resolve();
+                return;
+              }
+
+              existing.addEventListener("load", resolve, { once: true });
+              existing.addEventListener("error", reject, { once: true });
+              return;
+            }
+
+            const script = document.createElement("script");
+            script.src = buildOptionalScriptUrl(src, cacheBust);
+            script.async = false;
+            script.dataset.optionalScript = src;
+            script.addEventListener(
+              "load",
+              function () {
+                script.dataset.optionalReady = "true";
+                if (window.mermaid?.initialize) {
+                  window.mermaid.initialize({
+                    startOnLoad: false,
+                    securityLevel: "strict",
+                    theme: "neutral",
+                    fontFamily: "Songti SC, STSong, Source Han Serif SC, Noto Serif CJK SC, serif",
+                  });
+                }
+                dispatchOptionalScriptReady(src);
+                resolve();
+              },
+              { once: true }
+            );
+            script.addEventListener(
+              "error",
+              function (event) {
+                reject(event);
+              },
+              { once: true }
+            );
+            document.body.appendChild(script);
+          });
+        }
+
+        function verifyMathRenderer() {
+          if (typeof window.renderMathInElement !== "function" || !window.katex) {
+            return false;
+          }
+
+          const probe = document.createElement("div");
+          probe.innerHTML = "<span>\\(1+1\\)</span>";
+
+          try {
+            window.renderMathInElement(probe, {
+              delimiters: [
+                { left: "\\[", right: "\\]", display: true },
+                { left: "\\(", right: "\\)", display: false },
+              ],
+              throwOnError: false,
+              strict: "ignore",
+              ignoredTags: ["script", "noscript", "style", "textarea", "pre", "code"],
+              ignoredClasses: ["hljs", "code-block"],
+            });
+          } catch (error) {
+            console.warn("Math renderer verification failed", error);
+            return false;
+          }
+
+          return Boolean(probe.querySelector(".katex"));
+        }
+
+        async function recoverMathRenderer(options = {}) {
+          const force = Boolean(options.force);
+          if (!force && verifyMathRenderer()) {
+            return true;
+          }
+
+          if (mathRendererRecoveryPromise) {
+            return mathRendererRecoveryPromise;
+          }
+
+          mathRendererRecoveryPromise = (async function () {
+            const cacheBust = `${Date.now()}`;
+
+            mathScripts.forEach(removeOptionalScripts);
+            try {
+              delete window.renderMathInElement;
+              delete window.renderMathInText;
+              delete window.katex;
+            } catch (error) {
+              console.warn("Math renderer globals could not be reset", error);
+            }
+
+            for (const src of mathScripts) {
+              await loadScript(src, { force: true, cacheBust });
+            }
+
+            return verifyMathRenderer();
+          })().finally(function () {
+            mathRendererRecoveryPromise = null;
+          });
+
+          return mathRendererRecoveryPromise;
+        }
+
+        const schedule =
+          window.requestIdleCallback ||
+          function (callback) {
+            return window.setTimeout(callback, 240);
+          };
+
+        window.addEventListener("optional-script-reload-request", function (event) {
+          if (event?.detail?.kind !== "math") {
+            return;
+          }
+
+          recoverMathRenderer({ force: true }).catch(function (error) {
+            console.error("Math renderer recovery failed", error);
+          });
+        });
+
+        schedule(function () {
+          (async function () {
+            for (const src of optionalScripts) {
+              try {
+                await loadScript(src);
+              } catch (error) {
+                console.error("Optional script failed to load", src, error);
+              }
+            }
+
+            if (!verifyMathRenderer()) {
+              try {
+                const recovered = await recoverMathRenderer({ force: true });
+                if (!recovered) {
+                  console.error("Math renderer recovery did not restore KaTeX rendering");
+                }
+              } catch (error) {
+                console.error("Math renderer recovery failed", error);
+              }
+            }
+
+            try {
+              await loadMermaid();
+            } catch (error) {
+              console.error("Optional script failed to load", "mermaid", error);
+            }
+          })();
+        });
+      })();
+    </script>
+  </body>
+</html>
+
+
+
