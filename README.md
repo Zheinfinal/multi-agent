@@ -25,13 +25,16 @@ npm start
 - `WORKBENCH_ACCESS_PASSWORD`：给工作台加访问口令
 - `WORKBENCH_SESSION_SECRET`：自定义会话签名密钥
 - `WORKBENCH_ALLOWED_ORIGINS`：逗号分隔的额外允许来源
+- `WORKBENCH_FORCE_SECURE_COOKIES`：在反向代理或公网环境里强制给会话 cookie 加 `Secure`
+- `WORKBENCH_LOGIN_*`：控制口令门禁的限流窗口、最大失败次数和封禁时长
 
 ## 当前部署边界
 
 - 静态资源只公开 `index.html`、`app.js`、`styles.css`、`assets/` 和 `vendor/`
 - 所有 `/api/*` 都走同源或显式允许来源校验
+- 额外允许来源会同时回显 `Access-Control-Allow-Credentials: true`，便于受控的跨源部署
 - 上传文件不再走公开静态目录，改为受保护的 `/api/attachments/:id`
-- 如果设置了 `WORKBENCH_ACCESS_PASSWORD`，前端会先显示访问口令门禁
+- 如果设置了 `WORKBENCH_ACCESS_PASSWORD`，前端会先显示访问口令门禁，并对重复失败做基础限流
 
 ## 本地检查
 

@@ -90,10 +90,30 @@ function createDatabase(databaseFile) {
 
     CREATE UNIQUE INDEX IF NOT EXISTS idx_tags_name_nocase
       ON tags(name COLLATE NOCASE);
+
+    CREATE TABLE IF NOT EXISTS attachment_index (
+      attachment_id TEXT PRIMARY KEY,
+      message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+      attachment_json TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_attachment_index_conversation
+      ON attachment_index(conversation_id);
+
+    CREATE TABLE IF NOT EXISTS staged_attachments (
+      attachment_id TEXT PRIMARY KEY,
+      attachment_json TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_staged_attachments_expires_at
+      ON staged_attachments(expires_at);
   `);
 
   ensureMessageSchema(db);
   ensureOrganizationSchema(db);
+  ensureAttachmentSchema(db);
   seedIfNeeded(db);
   normalizeStoredModelIds(db);
 
@@ -102,6 +122,10 @@ function createDatabase(databaseFile) {
     listConversationSummaries: () => listConversationSummaries(db),
     getConversationDetail: (conversationId) => getConversationDetail(db, conversationId),
     findAttachmentById: (attachmentId) => findAttachmentById(db, attachmentId),
+    findStagedAttachmentById: (attachmentId) => findStagedAttachmentById(db, attachmentId),
+    saveStagedAttachment: (attachment, options) => saveStagedAttachment(db, attachment, options),
+    deleteStagedAttachmentById: (attachmentId) => deleteStagedAttachmentById(db, attachmentId),
+    purgeExpiredStagedAttachments: (now) => purgeExpiredStagedAttachments(db, now),
     createConversation: (payload) => createConversation(db, payload),
     updateConversation: (conversationId, payload) => updateConversation(db, conversationId, payload),
     createFolder: (payload) => createFolder(db, payload),
@@ -217,6 +241,31 @@ function ensureOrganizationSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_conversations_folder_id
       ON conversations(folder_id);
   `);
+}
+
+function ensureAttachmentSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS attachment_index (
+      attachment_id TEXT PRIMARY KEY,
+      message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+      conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+      attachment_json TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_attachment_index_conversation
+      ON attachment_index(conversation_id);
+
+    CREATE TABLE IF NOT EXISTS staged_attachments (
+      attachment_id TEXT PRIMARY KEY,
+      attachment_json TEXT NOT NULL,
+      expires_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_staged_attachments_expires_at
+      ON staged_attachments(expires_at);
+  `);
+
+  rebuildAttachmentIndex(db);
 }
 
 function seedIfNeeded(db) {
@@ -496,6 +545,78 @@ function serializeAttachments(attachments) {
           .filter(Boolean)
       : []
   );
+}
+
+function parseAttachmentJson(rawValue) {
+  if (typeof rawValue !== "string" || !rawValue.trim()) {
+    return null;
+  }
+
+  try {
+    return normalizePersistedAttachment(JSON.parse(rawValue));
+  } catch (error) {
+    return null;
+  }
+}
+
+function serializeAttachment(attachment) {
+  const normalized = normalizePersistedAttachment(attachment);
+  return normalized ? JSON.stringify(normalized) : "";
+}
+
+function syncMessageAttachmentIndex(db, conversationId, messageId, attachments) {
+  const normalizedConversationId = String(conversationId || "").trim();
+  const normalizedMessageId = String(messageId || "").trim();
+  if (!normalizedConversationId || !normalizedMessageId) {
+    return;
+  }
+
+  const normalizedAttachments = Array.isArray(attachments)
+    ? attachments.map((attachment) => normalizePersistedAttachment(attachment)).filter(Boolean)
+    : [];
+
+  db.prepare("DELETE FROM attachment_index WHERE message_id = ?").run(normalizedMessageId);
+  if (!normalizedAttachments.length) {
+    return;
+  }
+
+  const insert = db.prepare(`
+    INSERT INTO attachment_index (attachment_id, message_id, conversation_id, attachment_json)
+    VALUES (?, ?, ?, ?)
+  `);
+
+  normalizedAttachments.forEach((attachment) => {
+    insert.run(
+      attachment.id,
+      normalizedMessageId,
+      normalizedConversationId,
+      JSON.stringify(attachment)
+    );
+  });
+}
+
+function rebuildAttachmentIndex(db) {
+  const rows = db
+    .prepare(
+      `SELECT id, conversation_id, attachments_json
+       FROM messages
+       WHERE attachments_json IS NOT NULL
+         AND TRIM(attachments_json) <> ''
+         AND attachments_json <> '[]'`
+    )
+    .all();
+
+  withTransaction(db, () => {
+    db.prepare("DELETE FROM attachment_index").run();
+    rows.forEach((row) => {
+      syncMessageAttachmentIndex(
+        db,
+        row.conversation_id,
+        row.id,
+        parseAttachmentsJson(row.attachments_json)
+      );
+    });
+  });
 }
 
 function deriveDomainFromUrl(url) {
@@ -1115,25 +1236,84 @@ function findAttachmentById(db, attachmentId) {
     return null;
   }
 
-  const rows = db
+  const row = db
     .prepare(
-      `SELECT attachments_json
-       FROM messages
-       WHERE attachments_json IS NOT NULL
-         AND TRIM(attachments_json) <> ''
-         AND attachments_json <> '[]'`
+      `SELECT attachment_json
+       FROM attachment_index
+       WHERE attachment_id = ?
+       LIMIT 1`
     )
-    .all();
+    .get(normalizedAttachmentId);
 
-  for (const row of rows) {
-    const attachments = parseAttachmentsJson(row.attachments_json);
-    const match = attachments.find((attachment) => attachment?.id === normalizedAttachmentId);
-    if (match) {
-      return match;
-    }
+  return row ? parseAttachmentJson(row.attachment_json) : null;
+}
+
+function findStagedAttachmentById(db, attachmentId) {
+  const normalizedAttachmentId = typeof attachmentId === "string" ? attachmentId.trim() : "";
+  if (!normalizedAttachmentId) {
+    return null;
   }
 
-  return null;
+  const row = db
+    .prepare(
+      `SELECT attachment_json, expires_at
+       FROM staged_attachments
+       WHERE attachment_id = ?
+       LIMIT 1`
+    )
+    .get(normalizedAttachmentId);
+
+  if (!row) {
+    return null;
+  }
+
+  const expiresAt = Date.parse(row.expires_at || "");
+  if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+    deleteStagedAttachmentById(db, normalizedAttachmentId);
+    return null;
+  }
+
+  return parseAttachmentJson(row.attachment_json);
+}
+
+function saveStagedAttachment(db, attachment, options = {}) {
+  const normalized = normalizePersistedAttachment(attachment);
+  if (!normalized) {
+    return null;
+  }
+
+  const expiresAt =
+    typeof options.expiresAt === "string" && options.expiresAt.trim()
+      ? options.expiresAt.trim()
+      : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+  db.prepare(`
+    INSERT INTO staged_attachments (attachment_id, attachment_json, expires_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(attachment_id) DO UPDATE SET
+      attachment_json = excluded.attachment_json,
+      expires_at = excluded.expires_at
+  `).run(normalized.id, serializeAttachment(normalized), expiresAt);
+
+  return normalized;
+}
+
+function deleteStagedAttachmentById(db, attachmentId) {
+  const normalizedAttachmentId = typeof attachmentId === "string" ? attachmentId.trim() : "";
+  if (!normalizedAttachmentId) {
+    return false;
+  }
+
+  const result = db
+    .prepare("DELETE FROM staged_attachments WHERE attachment_id = ?")
+    .run(normalizedAttachmentId);
+  return Boolean(result.changes);
+}
+
+function purgeExpiredStagedAttachments(db, now = new Date().toISOString()) {
+  const normalizedNow =
+    typeof now === "string" && now.trim() ? now.trim() : new Date().toISOString();
+  db.prepare("DELETE FROM staged_attachments WHERE expires_at <= ?").run(normalizedNow);
 }
 
 function createConversation(db, payload = {}) {
@@ -1760,6 +1940,7 @@ function prepareStreamMutation(db, uploadsDir, conversationId, payload = {}) {
         userSequence,
         now
       );
+      syncMessageAttachmentIndex(db, conversationId, userMessageId, attachments);
 
       db.prepare(`
         INSERT INTO messages (
@@ -1853,6 +2034,7 @@ function prepareStreamMutation(db, uploadsDir, conversationId, payload = {}) {
           created_at = ?
         WHERE id = ?
       `).run(input, composerMode, serializeAttachments(attachments), now, latestUser.id);
+      syncMessageAttachmentIndex(db, conversationId, latestUser.id, attachments);
 
       db.prepare(`
         INSERT INTO messages (
@@ -1936,6 +2118,7 @@ function prepareStreamMutation(db, uploadsDir, conversationId, payload = {}) {
           created_at = ?
         WHERE id = ?
       `).run(currentConversation.modelId, composerMode, assistantMessageKind, now, latestAssistant.id);
+      syncMessageAttachmentIndex(db, conversationId, latestAssistant.id, []);
     } else if (mode === "continue-problem-plan") {
       const planContext = resolveProblemPlanMutationContext(db, conversationId, targetMessageId);
       if (planContext.answerMessage) {
@@ -1969,6 +2152,7 @@ function prepareStreamMutation(db, uploadsDir, conversationId, payload = {}) {
             created_at = ?
           WHERE id = ?
         `).run(currentConversation.modelId, composerMode, assistantMessageKind, now, assistantMessageId);
+        syncMessageAttachmentIndex(db, conversationId, assistantMessageId, []);
       } else {
         assistantMessageId = createId("msg-assistant");
         db.prepare(`
@@ -2029,6 +2213,7 @@ function prepareStreamMutation(db, uploadsDir, conversationId, payload = {}) {
             created_at = ?
           WHERE id = ?
         `).run(currentConversation.modelId, composerMode, assistantMessageKind, now, assistantMessageId);
+        syncMessageAttachmentIndex(db, conversationId, assistantMessageId, []);
       } else {
         assistantMessageId = createId("msg-assistant");
         db.prepare(`
@@ -2094,6 +2279,7 @@ function prepareStreamMutation(db, uploadsDir, conversationId, payload = {}) {
         now,
         planContext.planMessage.id
       );
+      syncMessageAttachmentIndex(db, conversationId, planContext.planMessage.id, []);
     } else {
       const error = new Error("不支持的消息模式");
       error.statusCode = 400;
@@ -2142,6 +2328,7 @@ function completeAssistantMessage(db, conversationId, assistantMessageId, payloa
     assistantMessageId,
     conversationId
   );
+  syncMessageAttachmentIndex(db, conversationId, assistantMessageId, payload.attachments);
 
   db.prepare(`
     UPDATE conversations
@@ -2206,6 +2393,7 @@ function markAssistantStopped(db, conversationId, assistantMessageId, payload = 
     assistantMessageId,
     conversationId
   );
+  syncMessageAttachmentIndex(db, conversationId, assistantMessageId, payload.attachments);
 
   db.prepare(`
     UPDATE conversations

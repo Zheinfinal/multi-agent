@@ -31,6 +31,21 @@ const SESSION_TTL_MS =
   Math.max(1, Number(process.env.WORKBENCH_SESSION_TTL_HOURS || 12)) * 60 * 60 * 1000;
 const STAGED_UPLOAD_TTL_MS =
   Math.max(1, Number(process.env.WORKBENCH_STAGED_UPLOAD_TTL_HOURS || 24)) * 60 * 60 * 1000;
+const LOGIN_RATE_LIMIT_WINDOW_MS = Math.max(
+  60 * 1000,
+  Number(process.env.WORKBENCH_LOGIN_WINDOW_MS || 10 * 60 * 1000)
+);
+const LOGIN_RATE_LIMIT_MAX_ATTEMPTS = Math.max(
+  1,
+  Number(process.env.WORKBENCH_LOGIN_MAX_ATTEMPTS || 8)
+);
+const LOGIN_RATE_LIMIT_BLOCK_MS = Math.max(
+  60 * 1000,
+  Number(process.env.WORKBENCH_LOGIN_BLOCK_MS || 15 * 60 * 1000)
+);
+const FORCE_SECURE_COOKIES = /^(1|true|yes|on)$/i.test(
+  String(process.env.WORKBENCH_FORCE_SECURE_COOKIES || "").trim()
+);
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"]);
 const STATIC_PUBLIC_FILES = new Set(["/index.html", "/app.js", "/styles.css"]);
 const STATIC_PUBLIC_PREFIXES = ["/assets/", "/vendor/"];
@@ -92,6 +107,7 @@ const WEB_SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
 const WEB_SEARCH_QUERY_LIMIT = 240;
 const webSearchCache = new Map();
 const stagedAttachmentRegistry = new Map();
+const loginAttemptRegistry = new Map();
 
 if ((process.env.NODE_ENV === "production" || !isLoopbackHost(HOST)) && !ACCESS_PASSWORD) {
   throw new Error(
@@ -100,10 +116,9 @@ if ((process.env.NODE_ENV === "production" || !isLoopbackHost(HOST)) && !ACCESS_
 }
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-cleanupExpiredStagedUploads();
-
-const aiService = createAiService({ rootDir: ROOT_DIR });
 const store = createDatabase(DB_FILE);
+cleanupExpiredStagedUploads();
+const aiService = createAiService({ rootDir: ROOT_DIR });
 
 const server = http.createServer((request, response) => {
   handleRequest(request, response).catch((error) => {
@@ -151,12 +166,26 @@ function appendVaryValue(existingValue, nextValue) {
   return values.join(", ");
 }
 
-function getRequestOrigin(request) {
+function getForwardedProto(request) {
   const forwardedProto = String(request.headers["x-forwarded-proto"] || "")
     .split(",")[0]
     .trim()
     .toLowerCase();
-  const protocol = forwardedProto === "https" ? "https" : "http";
+  return forwardedProto === "https" ? "https" : "";
+}
+
+function getRequestProtocol(request) {
+  if (getForwardedProto(request) === "https") {
+    return "https";
+  }
+  if (request.socket?.encrypted) {
+    return "https";
+  }
+  return "http";
+}
+
+function getRequestOrigin(request) {
+  const protocol = getRequestProtocol(request);
   const host = String(request.headers.host || `${HOST}:${PORT}`).trim();
   return `${protocol}://${host}`;
 }
@@ -175,7 +204,7 @@ function isOriginAllowed(request, origin) {
 function setCorsHeaders(request, response) {
   const origin = String(request.headers.origin || "").trim();
   response.setHeader("Vary", appendVaryValue(response.getHeader("Vary"), "Origin"));
-  response.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  response.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   response.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,DELETE,OPTIONS");
   if (!origin) {
     return true;
@@ -184,6 +213,7 @@ function setCorsHeaders(request, response) {
     return false;
   }
   response.setHeader("Access-Control-Allow-Origin", origin);
+  response.setHeader("Access-Control-Allow-Credentials", "true");
   return true;
 }
 
@@ -244,6 +274,86 @@ function getAuthorizationBearerToken(request) {
   return match?.[1]?.trim() || "";
 }
 
+function getClientAddress(request) {
+  const forwardedFor = String(request.headers["x-forwarded-for"] || "")
+    .split(",")[0]
+    .trim();
+  const remoteAddress = String(request.socket?.remoteAddress || "").trim();
+  return forwardedFor || remoteAddress || "unknown";
+}
+
+function purgeExpiredLoginAttempts(now = Date.now()) {
+  loginAttemptRegistry.forEach((entry, key) => {
+    if (!entry) {
+      loginAttemptRegistry.delete(key);
+      return;
+    }
+    if (entry.blockedUntil && entry.blockedUntil > now) {
+      return;
+    }
+    const recentAttempts = Array.isArray(entry.attempts)
+      ? entry.attempts.filter((value) => now - value < LOGIN_RATE_LIMIT_WINDOW_MS)
+      : [];
+    if (!recentAttempts.length) {
+      loginAttemptRegistry.delete(key);
+      return;
+    }
+    loginAttemptRegistry.set(key, {
+      attempts: recentAttempts,
+      blockedUntil: 0,
+    });
+  });
+}
+
+function getActiveLoginThrottle(address, now = Date.now()) {
+  purgeExpiredLoginAttempts(now);
+  const key = String(address || "").trim() || "unknown";
+  const entry = loginAttemptRegistry.get(key);
+  if (!entry?.blockedUntil || entry.blockedUntil <= now) {
+    return null;
+  }
+  return {
+    key,
+    retryAfterMs: entry.blockedUntil - now,
+  };
+}
+
+function recordFailedLoginAttempt(address, now = Date.now()) {
+  purgeExpiredLoginAttempts(now);
+  const key = String(address || "").trim() || "unknown";
+  const existing = loginAttemptRegistry.get(key);
+  const attempts = Array.isArray(existing?.attempts)
+    ? existing.attempts.filter((value) => now - value < LOGIN_RATE_LIMIT_WINDOW_MS)
+    : [];
+  attempts.push(now);
+
+  const nextEntry = {
+    attempts,
+    blockedUntil:
+      attempts.length >= LOGIN_RATE_LIMIT_MAX_ATTEMPTS ? now + LOGIN_RATE_LIMIT_BLOCK_MS : 0,
+  };
+  loginAttemptRegistry.set(key, nextEntry);
+  return {
+    key,
+    retryAfterMs: nextEntry.blockedUntil > now ? nextEntry.blockedUntil - now : 0,
+  };
+}
+
+function clearLoginAttemptState(address) {
+  const key = String(address || "").trim();
+  if (!key) {
+    return;
+  }
+  loginAttemptRegistry.delete(key);
+}
+
+function setRetryAfterHeader(response, retryAfterMs) {
+  if (!Number.isFinite(retryAfterMs) || retryAfterMs <= 0) {
+    return;
+  }
+  response.setHeader("Retry-After", String(Math.max(1, Math.ceil(retryAfterMs / 1000))));
+}
+
 function isAuthenticatedRequest(request) {
   if (!ACCESS_PASSWORD) {
     return true;
@@ -272,18 +382,27 @@ function ensureAuthenticatedApiRequest(request, response) {
   return false;
 }
 
-function setSessionCookie(response, token) {
+function shouldUseSecureCookies(request) {
+  if (FORCE_SECURE_COOKIES) {
+    return true;
+  }
+  return getRequestProtocol(request) === "https";
+}
+
+function setSessionCookie(request, response, token) {
   const maxAgeSeconds = Math.floor(SESSION_TTL_MS / 1000);
+  const secureAttribute = shouldUseSecureCookies(request) ? "; Secure" : "";
   response.setHeader(
     "Set-Cookie",
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}`
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${secureAttribute}; Max-Age=${maxAgeSeconds}`
   );
 }
 
-function clearSessionCookie(response) {
+function clearSessionCookie(request, response) {
+  const secureAttribute = shouldUseSecureCookies(request) ? "; Secure" : "";
   response.setHeader(
     "Set-Cookie",
-    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax${secureAttribute}; Max-Age=0`
   );
 }
 
@@ -297,7 +416,7 @@ async function handleSessionRequest(request, response) {
   }
 
   if (request.method === "DELETE") {
-    clearSessionCookie(response);
+    clearSessionCookie(request, response);
     sendJson(response, 200, {
       authRequired: Boolean(ACCESS_PASSWORD),
       authenticated: false,
@@ -315,6 +434,17 @@ async function handleSessionRequest(request, response) {
     return;
   }
 
+  const clientAddress = getClientAddress(request);
+  const activeThrottle = getActiveLoginThrottle(clientAddress);
+  if (activeThrottle) {
+    setRetryAfterHeader(response, activeThrottle.retryAfterMs);
+    sendJson(response, 429, {
+      error: "登录尝试过于频繁，请稍后再试。",
+      code: "auth_rate_limited",
+    });
+    return;
+  }
+
   const body = await readJsonBody(request, { maxBytes: 16 * 1024 });
   const password = typeof body.password === "string" ? body.password : "";
   const passwordBuffer = Buffer.from(password);
@@ -323,6 +453,15 @@ async function handleSessionRequest(request, response) {
     passwordBuffer.length === expectedPasswordBuffer.length &&
     crypto.timingSafeEqual(passwordBuffer, expectedPasswordBuffer);
   if (!passwordMatches) {
+    const throttle = recordFailedLoginAttempt(clientAddress);
+    if (throttle.retryAfterMs > 0) {
+      setRetryAfterHeader(response, throttle.retryAfterMs);
+      sendJson(response, 429, {
+        error: "登录尝试过于频繁，请稍后再试。",
+        code: "auth_rate_limited",
+      });
+      return;
+    }
     sendJson(response, 401, {
       error: "口令不正确，请重试。",
       code: "auth_failed",
@@ -330,7 +469,8 @@ async function handleSessionRequest(request, response) {
     return;
   }
 
-  setSessionCookie(response, createSessionToken());
+  clearLoginAttemptState(clientAddress);
+  setSessionCookie(request, response, createSessionToken());
   sendJson(response, 200, {
     authRequired: true,
     authenticated: true,
@@ -401,26 +541,40 @@ function registerStagedAttachment(attachment) {
   if (!attachment?.id) {
     return;
   }
+  const expiresAt = Date.now() + STAGED_UPLOAD_TTL_MS;
   stagedAttachmentRegistry.set(attachment.id, {
     attachment: { ...attachment },
-    expiresAt: Date.now() + STAGED_UPLOAD_TTL_MS,
+    expiresAt,
   });
+  if (store?.saveStagedAttachment) {
+    store.saveStagedAttachment(attachment, {
+      expiresAt: new Date(expiresAt).toISOString(),
+    });
+  }
 }
 
 function unregisterStagedAttachment(attachmentId) {
   if (!attachmentId) {
     return;
   }
-  stagedAttachmentRegistry.delete(String(attachmentId));
+  const normalizedAttachmentId = String(attachmentId).trim();
+  stagedAttachmentRegistry.delete(normalizedAttachmentId);
+  if (store?.deleteStagedAttachmentById) {
+    store.deleteStagedAttachmentById(normalizedAttachmentId);
+  }
 }
 
 function getRegisteredStagedAttachment(attachmentId) {
-  const entry = stagedAttachmentRegistry.get(String(attachmentId || "").trim());
+  const normalizedAttachmentId = String(attachmentId || "").trim();
+  const entry = stagedAttachmentRegistry.get(normalizedAttachmentId);
   if (!entry) {
-    return null;
+    return store?.findStagedAttachmentById ? store.findStagedAttachmentById(normalizedAttachmentId) : null;
   }
   if (entry.expiresAt <= Date.now()) {
-    stagedAttachmentRegistry.delete(String(attachmentId || "").trim());
+    stagedAttachmentRegistry.delete(normalizedAttachmentId);
+    if (store?.deleteStagedAttachmentById) {
+      store.deleteStagedAttachmentById(normalizedAttachmentId);
+    }
     return null;
   }
   return { ...entry.attachment };
@@ -437,6 +591,9 @@ function purgeExpiredStagedAttachmentRegistry() {
 
 function cleanupExpiredStagedUploads() {
   purgeExpiredStagedAttachmentRegistry();
+  if (store?.purgeExpiredStagedAttachments) {
+    store.purgeExpiredStagedAttachments(new Date().toISOString());
+  }
   const stagedRoot = path.join(UPLOADS_DIR, "staged");
   if (!fs.existsSync(stagedRoot)) {
     return;

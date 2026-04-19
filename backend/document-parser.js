@@ -13,6 +13,10 @@ const TEXT_MIME_TYPES = new Set([
   "text/x-markdown",
   "application/octet-stream",
 ]);
+const MAX_DOCX_ENTRY_COUNT = 2048;
+const MAX_DOCX_ENTRY_BYTES = 6 * 1024 * 1024;
+const MAX_PDF_STREAM_INFLATE_BYTES = 6 * 1024 * 1024;
+const MAX_EXTRACTED_TEXT_CHARS = 160 * 1024;
 
 function createDocumentError(message, statusCode = 422) {
   const error = new Error(message);
@@ -99,6 +103,14 @@ function buildTextPreview(value, maxLength = 180) {
   return `${compact.slice(0, maxLength).trim()}…`;
 }
 
+function capExtractedText(value) {
+  const normalized = collapseExtractedText(value);
+  if (normalized.length <= MAX_EXTRACTED_TEXT_CHARS) {
+    return normalized;
+  }
+  return collapseExtractedText(normalized.slice(0, MAX_EXTRACTED_TEXT_CHARS));
+}
+
 function findZipEndOfCentralDirectory(buffer) {
   const signature = 0x06054b50;
   const minimumLength = 22;
@@ -117,6 +129,9 @@ function readZipEntries(buffer) {
   }
 
   const totalEntries = buffer.readUInt16LE(eocdOffset + 10);
+  if (totalEntries > MAX_DOCX_ENTRY_COUNT) {
+    throw createDocumentError("DOCX 文件结构过于复杂，暂时无法解析");
+  }
   const centralDirectoryOffset = buffer.readUInt32LE(eocdOffset + 16);
   const entries = new Map();
   let cursor = centralDirectoryOffset;
@@ -128,6 +143,7 @@ function readZipEntries(buffer) {
 
     const compressionMethod = buffer.readUInt16LE(cursor + 10);
     const compressedSize = buffer.readUInt32LE(cursor + 20);
+    const uncompressedSize = buffer.readUInt32LE(cursor + 24);
     const fileNameLength = buffer.readUInt16LE(cursor + 28);
     const extraLength = buffer.readUInt16LE(cursor + 30);
     const commentLength = buffer.readUInt16LE(cursor + 32);
@@ -139,6 +155,7 @@ function readZipEntries(buffer) {
     entries.set(fileName, {
       compressionMethod,
       compressedSize,
+      uncompressedSize,
       localHeaderOffset,
     });
 
@@ -168,6 +185,12 @@ function extractZipEntry(buffer, entryName) {
   const dataStart = localHeaderOffset + 30 + fileNameLength + extraLength;
   const dataEnd = dataStart + entry.compressedSize;
   const compressed = buffer.subarray(dataStart, dataEnd);
+  if (
+    entry.compressedSize > MAX_DOCX_ENTRY_BYTES ||
+    entry.uncompressedSize > MAX_DOCX_ENTRY_BYTES
+  ) {
+    throw createDocumentError("DOCX 正文体积过大，暂时无法解析");
+  }
 
   if (entry.compressionMethod === 0) {
     return compressed;
@@ -175,9 +198,13 @@ function extractZipEntry(buffer, entryName) {
 
   if (entry.compressionMethod === 8) {
     try {
-      return zlib.inflateRawSync(compressed);
+      return zlib.inflateRawSync(compressed, { maxOutputLength: MAX_DOCX_ENTRY_BYTES });
     } catch (error) {
-      return zlib.inflateSync(compressed);
+      try {
+        return zlib.inflateSync(compressed, { maxOutputLength: MAX_DOCX_ENTRY_BYTES });
+      } catch (fallbackError) {
+        throw createDocumentError("DOCX 正文解压失败或超过安全限制，暂时无法解析");
+      }
     }
   }
 
@@ -201,7 +228,7 @@ function extractDocxText(buffer) {
       .replace(/<[^>]+>/g, " ")
   );
 
-  return collapseExtractedText(normalized);
+  return capExtractedText(normalized);
 }
 
 function decodePdfLiteralString(value) {
@@ -317,9 +344,13 @@ function decodePdfStreamBuffer(streamBuffer, dictionaryText) {
         : streamBuffer;
 
   try {
-    return zlib.inflateSync(trimmed);
+    return zlib.inflateSync(trimmed, { maxOutputLength: MAX_PDF_STREAM_INFLATE_BYTES });
   } catch (error) {
-    return zlib.inflateRawSync(trimmed);
+    try {
+      return zlib.inflateRawSync(trimmed, { maxOutputLength: MAX_PDF_STREAM_INFLATE_BYTES });
+    } catch (fallbackError) {
+      throw createDocumentError("PDF 内容流解压失败或超过安全限制，暂时无法解析");
+    }
   }
 }
 
@@ -357,7 +388,7 @@ function extractPdfText(buffer) {
     }
   }
 
-  return collapseExtractedText(chunks.join("\n"));
+  return capExtractedText(chunks.join("\n"));
 }
 
 function resolveDocumentKind(mimeType, fileName) {
@@ -397,7 +428,7 @@ function extractDocumentText({ buffer, mimeType, fileName }) {
       throw createDocumentError("这个 DOCX 暂时无法提取可读正文，请确认文档内容不是空白或异常结构");
     }
   } else {
-    extractedText = collapseExtractedText(decodeTextBuffer(buffer));
+    extractedText = capExtractedText(decodeTextBuffer(buffer));
     if (!isReadableExtractedText(extractedText)) {
       throw createDocumentError("这个文档没有可用的正文内容");
     }
