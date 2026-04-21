@@ -6,20 +6,22 @@ const fsp = require("node:fs/promises");
 const path = require("node:path");
 const http = require("node:http");
 const { URL } = require("node:url");
-const { createDatabase } = require("./backend/database");
+// Route the runtime through the consolidated backend implementation set
+// until the legacy duplicate files are fully removed.
+const { createDatabase } = require("./backend/backend/database");
 const {
   extractDocumentText,
   DOCX_MIME_TYPES,
   PDF_MIME_TYPES,
   TEXT_MIME_TYPES,
-} = require("./backend/document-parser");
+} = require("./backend/backend/document-parser");
 const {
   createAiService,
   distillReasoningText,
   IMAGE_GENERATION_MODEL_ID,
   IMAGE_GENERATION_MODEL_LABEL,
-} = require("./backend/ai-service");
-const { getModelById } = require("./backend/models");
+} = require("./backend/backend/ai-service");
+const { getModelById } = require("./backend/backend/models");
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -108,6 +110,13 @@ const WEB_SEARCH_QUERY_LIMIT = 240;
 const webSearchCache = new Map();
 const stagedAttachmentRegistry = new Map();
 const loginAttemptRegistry = new Map();
+const REQUIRED_STORE_METHODS = [
+  "findAttachmentById",
+  "findStagedAttachmentById",
+  "saveStagedAttachment",
+  "deleteStagedAttachmentById",
+  "purgeExpiredStagedAttachments",
+];
 
 if ((process.env.NODE_ENV === "production" || !isLoopbackHost(HOST)) && !ACCESS_PASSWORD) {
   throw new Error(
@@ -117,6 +126,7 @@ if ((process.env.NODE_ENV === "production" || !isLoopbackHost(HOST)) && !ACCESS_
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 const store = createDatabase(DB_FILE);
+assertStoreCapabilities(store);
 cleanupExpiredStagedUploads();
 const aiService = createAiService({ rootDir: ROOT_DIR });
 
@@ -143,6 +153,20 @@ const server = http.createServer((request, response) => {
 server.listen(PORT, HOST, () => {
   console.log(`AI 问答工作台已启动: http://${HOST}:${PORT}`);
 });
+
+function assertStoreCapabilities(databaseStore) {
+  const missingMethods = REQUIRED_STORE_METHODS.filter(
+    (methodName) => typeof databaseStore?.[methodName] !== "function"
+  );
+  if (!missingMethods.length) {
+    return;
+  }
+
+  throw new Error(
+    `Database layer is missing required methods: ${missingMethods.join(", ")}. ` +
+      "Please keep server.js and the active backend implementation set on the same runtime version."
+  );
+}
 
 function parseConfiguredOriginList(value) {
   return String(value || "")
@@ -3896,7 +3920,7 @@ async function serveStaticAsset(request, response, pathname) {
     "Last-Modified": stat.mtime.toUTCString(),
   };
 
-  if (ext === ".html") {
+  if (STATIC_PUBLIC_FILES.has(relativePath)) {
     headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
     headers.Pragma = "no-cache";
     headers.Expires = "0";

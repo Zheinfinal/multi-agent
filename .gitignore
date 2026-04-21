@@ -43,3 +43,4 @@ _*.png
 -
 tmp-browser-check/*.png
 tmp-browser-check/*.json
+tmp-browser-check/chrome-profile-*/

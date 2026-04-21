@@ -22,7 +22,7 @@
         <div class="sidebar__content">
           <nav class="sidebar__primary-nav" aria-label="工作台导航">
             <button
-              class="sidebar__nav-item"
+              class="sidebar__nav-item sidebar__nav-item--primary"
               id="newConversationButton"
               type="button"
             >
@@ -103,7 +103,7 @@
           <section class="sidebar__history" aria-labelledby="historySectionTitle">
             <div class="sidebar__history-heading">
               <div class="sidebar__history-copy">
-                <strong id="historySectionTitle">历史</strong>
+                <strong id="historySectionTitle">会话库</strong>
                 <span id="conversationCount"></span>
               </div>
             </div>
@@ -305,12 +305,16 @@
             </section>
 
             <section class="hero" id="heroSection" aria-label="AI学习工作台">
-              <div class="hero__brand motion-fade-up" aria-hidden="true">
-                <p class="hero__eyebrow">AI Learning Workbench</p>
-                <div class="hero__brand-mark">
-                  <img class="brand-wordmark brand-wordmark--hero" src="./assets/brand/arborcean-wordmark.png?v=20260417h" alt="" />
+              <div class="hero__brand motion-fade-up">
+                <div class="hero__brand-header">
+                  <span class="hero__brand-chip">
+                    <img class="brand-mark brand-mark--hero-inline" src="./assets/brand/arborcean-mark-top.png?v=20260417h" alt="" />
+                    <span class="hero__brand-mark">Arborcean</span>
+                  </span>
+                  <p class="hero__eyebrow">AI Learning Workbench</p>
                 </div>
-                <p class="hero__subtitle">专注对话、题目求解与高质量会话沉淀，不把未完成的平台流程提前塞进这里。</p>
+                <h1 class="hero__headline">今天想推进什么？</h1>
+                <p class="hero__subtitle">研究、规划、写作和题目求解都从一个 prompt 开始，先把问题提清楚，再决定下一步工具链。</p>
               </div>
 
               <div class="hero__composer-slot" id="heroComposerSlot"></div>
@@ -320,6 +324,7 @@
                   <button
                     class="hero__tool motion-stagger"
                     type="button"
+                    aria-pressed="false"
                     data-template-tool="fact-check"
                     data-template-prompt="请核查下面这条信息是否准确，并给出结论和依据来源："
                   >
@@ -334,6 +339,7 @@
                   <button
                     class="hero__tool motion-stagger"
                     type="button"
+                    aria-pressed="false"
                     data-template-tool="deep-research"
                     data-template-prompt="请围绕这个主题做一份简洁研究，优先引用最新来源，并按要点整理："
                   >
@@ -348,6 +354,7 @@
                   <button
                     class="hero__tool motion-stagger"
                     type="button"
+                    aria-pressed="false"
                     data-template-tool="planning"
                     data-template-prompt="请根据目标、步骤、资源和风险，给我一个可执行的计划："
                   >
@@ -364,6 +371,7 @@
                   <button
                     class="hero__tool motion-stagger"
                     type="button"
+                    aria-pressed="false"
                     data-template-tool="summary"
                     data-template-prompt="请把下面的内容总结成重点、结论和后续行动："
                   >
@@ -380,6 +388,7 @@
                   <button
                     class="hero__tool motion-stagger"
                     type="button"
+                    aria-pressed="false"
                     data-template-tool="writing"
                     data-template-prompt="请帮我润色下面这段文字，让表达更自然、更专业："
                   >
@@ -391,6 +400,28 @@
                     </span>
                     <span class="hero__tool-label">写作</span>
                   </button>
+                  <div class="hero__flow-note" id="heroFlowNote" aria-label="起步建议">
+                    <div class="hero__flow-header">
+                      <div class="hero__flow-heading">
+                        <span class="hero__flow-kicker">当前工作方式</span>
+                        <strong class="hero__flow-mode" id="heroFlowMode">通用对话</strong>
+                      </div>
+                      <span class="hero__flow-detail" id="heroFlowDetail">先写清目标，再补上下文和输出要求。</span>
+                    </div>
+                    <div class="hero__flow-steps">
+                      <span class="hero__flow-step">1. 选工具</span>
+                      <span class="hero__flow-step">2. 写任务</span>
+                      <span class="hero__flow-step">3. 继续追问</span>
+                    </div>
+                    <p class="hero__flow-copy" id="heroFlowCopy">
+                      先决定工作方式，再用一句具体任务开始。右侧模板适合起步，但最好把问题改成你自己的场景。
+                    </p>
+                    <div class="hero__flow-signals" id="heroFlowSignals">
+                      <span class="hero__flow-signal">明确目标</span>
+                      <span class="hero__flow-signal">补足上下文</span>
+                      <span class="hero__flow-signal">说明交付形式</span>
+                    </div>
+                  </div>
                 </div>
                 <div class="hero__question-list" id="heroQuestionList" aria-label="起步模板"></div>
 
@@ -445,6 +476,9 @@
                         id="composerAttachmentButton"
                         type="button"
                         aria-label="打开工具菜单"
+                        aria-controls="composerToolMenu"
+                        aria-haspopup="menu"
+                        aria-expanded="false"
                         title="打开工具菜单"
                       >
                         <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
@@ -533,6 +567,9 @@
         class="artifact-workspace"
         id="artifactWorkspace"
         aria-labelledby="artifactWorkspaceTitle"
+        role="dialog"
+        aria-modal="true"
+        tabindex="-1"
         hidden
       >
         <div class="artifact-workspace__header">
@@ -541,9 +578,9 @@
             <h2 class="artifact-workspace__title" id="artifactWorkspaceTitle">
               交互图表
             </h2>
-            <p class="artifact-workspace__subtitle" id="artifactWorkspaceSubtitle">
-              在独立工作区中查看与操作图形
-            </p>
+              <p class="artifact-workspace__subtitle" id="artifactWorkspaceSubtitle">
+                在独立图板中查看与操作图形
+              </p>
           </div>
           <div class="artifact-workspace__actions">
             <button
@@ -570,8 +607,14 @@
             </button>
           </div>
         </div>
-        <div class="artifact-workspace__tabs" id="artifactWorkspaceTabs" role="tablist"></div>
-        <div class="artifact-workspace__body" id="artifactWorkspaceBody"></div>
+        <div
+          class="artifact-workspace__tabs"
+          id="artifactWorkspaceTabs"
+          role="tablist"
+          aria-label="内容切换"
+          aria-orientation="horizontal"
+        ></div>
+        <div class="artifact-workspace__body" id="artifactWorkspaceBody" role="tabpanel" tabindex="-1"></div>
       </aside>
     </div>
 
@@ -581,6 +624,9 @@
       class="prompt-panel"
       id="promptPanel"
       aria-labelledby="promptPanelTitle"
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
       hidden
     >
       <div class="prompt-panel__header">
@@ -606,6 +652,9 @@
       class="prompt-panel organization-panel"
       id="organizationPanel"
       aria-labelledby="organizationPanelTitle"
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
       hidden
     >
       <div class="prompt-panel__header">
@@ -632,6 +681,9 @@
       class="prompt-panel workbench-panel"
       id="workbenchPanel"
       aria-labelledby="workbenchPanelTitle"
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
       hidden
     >
       <div class="prompt-panel__header">
@@ -657,6 +709,9 @@
       class="auth-gate"
       id="authGate"
       aria-labelledby="authGateTitle"
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
       hidden
     >
       <div class="auth-gate__panel">

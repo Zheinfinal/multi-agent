@@ -6,7 +6,15 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check app.js && node --check backend/database.js"
+    "check:syntax": "node --check server.js && node --check app.js && node --check backend/backend/database.js && node --check backend/backend/ai-service.js && node --check backend/backend/document-parser.js && node --check backend/backend/models.js && node --check backend/backend/mock-chat.js && node --check scripts/check-runtime-surface.js && node --check tmp-browser-check/browser-check.js && node --check tmp-browser-check/workbench-ui-check.js && node --check tmp-browser-check/auto-task-router-check.js && node --check tmp-browser-check/problem-state-verify.js && node --check tmp-browser-check/targeted-verify.js",
+    "check:runtime-surface": "node scripts/check-runtime-surface.js",
+    "check:smoke": "npm run check:smoke:browser && npm run check:smoke:ui && npm run check:smoke:router && npm run check:smoke:problem && npm run check:smoke:targeted",
+    "check:smoke:browser": "node tmp-browser-check/browser-check.js",
+    "check:smoke:ui": "node tmp-browser-check/workbench-ui-check.js",
+    "check:smoke:router": "node tmp-browser-check/auto-task-router-check.js",
+    "check:smoke:problem": "node tmp-browser-check/problem-state-verify.js",
+    "check:smoke:targeted": "node tmp-browser-check/targeted-verify.js",
+    "check": "npm run check:syntax && npm run check:runtime-surface"
   },
   "engines": {
     "node": ">=22.0.0"
