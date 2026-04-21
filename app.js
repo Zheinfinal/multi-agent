@@ -1621,17 +1621,26 @@ function closeMenus(options = {}) {
 
 function focusMenuSurface(menuName, options = {}) {
   const { preferActive = true } = options;
-  requestAnimationFrame(() => {
+  const attemptFocus = () => {
     const descriptor = getMenuLayerDescriptor(menuName);
     if (!descriptor?.isOpen || !(descriptor.root instanceof HTMLElement) || descriptor.root.hidden) {
-      return;
+      return false;
     }
     const focusTarget = preferActive
       ? getPreferredMenuFocusItem(menuName)
       : getMenuFocusableItems(menuName)[0] || null;
     if (canRestoreFocusTo(focusTarget)) {
       focusTarget.focus();
+      return document.activeElement === focusTarget;
     }
+    return false;
+  };
+
+  if (attemptFocus()) {
+    return;
+  }
+  requestAnimationFrame(() => {
+    attemptFocus();
   });
 }
 
